@@ -1,0 +1,990 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Huerto-Adivina</title>
+    <!-- Carga de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carga de Firebase -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, setPersistence, inMemoryPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot, enableNetwork, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+
+        // --- 1. DATOS DEL JUEGO ---
+        // Aquí definimos todos los módulos, niveles y preguntas
+        const gameData = {
+            'herramientas': {
+                title: 'Herramientas',
+                icon: '🛠️',
+                levels: [
+                    {
+                        levelId: 1,
+                        title: 'Nivel 1: Las Básicas',
+                        questions: [
+                            { type: 'image-choice', text: '¿Qué herramienta es esta?', image: 'https://placehold.co/400x300/A0D9A0/333?text=Imagen+de+una+Pala', options: ['Pala', 'Rastrillo', 'Regadera', 'Azada'], answer: 'Pala' },
+                            { type: 'image-choice', text: '¿Para qué sirve esto?', image: 'https://placehold.co/400x300/A0D9A0/333?text=Imagen+de+una+Regadera', options: ['Cavar', 'Echar agua', 'Cortar', 'Remover tierra'], answer: 'Echar agua' },
+                            { type: 'image-choice', text: '¿Cómo se llama?', image: 'https://placehold.co/400x300/A0D9A0/333?text=Imagen+de+un+Rastrillo', options: ['Tijeras', 'Pala', 'Carretilla', 'Rastrillo'], answer: 'Rastrillo' },
+                            { type: 'image-choice', text: '¿Qué herramienta es?', image: 'https://placehold.co/400x300/A0D9A0/333?text=Imagen+de+unos+Guantes', options: ['Guantes', 'Saco', 'Botas', 'Gorra'], answer: 'Guantes' }
+                        ]
+                    },
+                    {
+                        levelId: 2,
+                        title: 'Nivel 2: Las de Ayuda',
+                        questions: [
+                            { type: 'image-choice', text: '¿Cómo se llama?', image: 'https://placehold.co/400x300/A0D9A0/333?text=Imagen+de+una+Carretilla', options: ['Bolsa', 'Cubo', 'Carretilla', 'Cesta'], answer: 'Carretilla' },
+                            { type: 'image-choice', text: '¿Qué herramienta es esta?', image: 'https://placehold.co/400x300/A0D9A0/333?text=Imagen+de+una+Azada', options: ['Azada', 'Pico', 'Martillo', 'Pala'], answer: 'Azada' },
+                            { type: 'image-choice', text: '¿Para qué sirven?', image: 'https://placehold.co/400x300/A0D9A0/333?text=Imagen+de+Tijeras+de+Podar', options: ['Regar', 'Transportar', 'Cortar ramas (Podar)', 'Hacer agujeros'], answer: 'Cortar ramas (Podar)' },
+                            { type: 'image-choice', text: '¿Cómo se llama?', image: 'https://placehold.co/400x300/A0D9A0/333?text=Imagen+de+una+Manguera', options: ['Cuerda', 'Manguera', 'Alambre', 'Tubo'], answer: 'Manguera' }
+                        ]
+                    }
+                ]
+            },
+            'hortalizas': {
+                title: 'Hortalizas',
+                icon: '🥕',
+                levels: [
+                    {
+                        levelId: 1,
+                        title: 'Nivel 1: Las Famosas',
+                        questions: [
+                            { type: 'image-choice', text: '¿Qué hortaliza es?', image: 'https://placehold.co/400x300/FF6347/333?text=Imagen+de+un+Tomate', options: ['Manzana', 'Tomate', 'Pimiento', 'Cebolla'], answer: 'Tomate' },
+                            { type: 'image-choice', text: '¿Cómo se llama?', image: 'https://placehold.co/400x300/90EE90/333?text=Imagen+de+una+Lechuga', options: ['Lechuga', 'Coliflor', 'Repollo', 'Espinaca'], answer: 'Lechuga' },
+                            { type: 'image-choice', text: '¿Qué hortaliza es?', image: 'https://placehold.co/400x300/FFA500/333?text=Imagen+de+una+Zanahoria', options: ['Naranja', 'Calabaza', 'Zanahoria', 'Patata'], answer: 'Zanahoria' },
+                            { type: 'image-choice', text: '¿Cómo se llama?', image: 'https://placehold.co/400x300/D2B48C/333?text=Imagen+de+una+Patata', options: ['Patata', 'Boniato', 'Jengibre', 'Cebolla'], answer: 'Patata' }
+                        ]
+                    },
+                    {
+                        levelId: 2,
+                        title: 'Nivel 2: Más del Huerto',
+                        questions: [
+                            { type: 'image-choice', text: '¿Qué hortaliza es?', image: 'https://placehold.co/400x300/FF4500/333?text=Imagen+de+un+Pimiento+Rojo', options: ['Fresa', 'Pimiento', 'Manzana', 'Remolacha'], answer: 'Pimiento' },
+                            { type: 'image-choice', text: '¿Cómo se llama?', image: 'https://placehold.co/400x300/8A2BE2/333?text=Imagen+de+una+Berenjena', options: ['Uva', 'Cebolla Morada', 'Berenjena', 'Ciruela'], answer: 'Berenjena' },
+                            { type: 'image-choice', text: '¿Qué hortaliza es?', image: 'https://placehold.co/400x300/F5F5DC/333?text=Imagen+de+una+Cebolla', options: ['Ajo', 'Nabo', 'Cebolla', 'Puerro'], answer: 'Cebolla' },
+                            { type: 'image-choice', text: '¿Cómo se llama?', image: 'https://placehold.co/400x300/6B8E23/333?text=Imagen+de+un+Calabacín', options: ['Pepino', 'Calabacín', 'Judía verde', 'Pimiento verde'], answer: 'Calabacín' }
+                        ]
+                    }
+                ]
+            },
+            'siembra': {
+                title: 'La Siembra',
+                icon: '🌱',
+                levels: [
+                    {
+                        levelId: 1,
+                        title: 'Nivel 1: Plantar una semilla',
+                        questions: [
+                            { 
+                                type: 'sequence', 
+                                text: 'Ordena los pasos para plantar una semilla:', 
+                                // Las opciones aquí están en el orden correcto. El juego las desordenará.
+                                options: [
+                                    '1. Preparar la tierra (removerla)',
+                                    '2. Hacer un agujero pequeño',
+                                    '3. Poner la semilla en el agujero',
+                                    '4. Tapar la semilla con tierra',
+                                    '5. Regar un poco con agua'
+                                ] 
+                            }
+                        ]
+                    },
+                    {
+                        levelId: 2,
+                        title: 'Nivel 2: El crecimiento',
+                        questions: [
+                            { 
+                                type: 'sequence', 
+                                text: 'Ordena las fases de crecimiento de una planta:', 
+                                options: [
+                                    '1. Semilla',
+                                    '2. Germinación (sale un brote)',
+                                    '3. Plántula (hojas pequeñas)',
+                                    '4. Planta madura (con flores)',
+                                    '5. Planta con fruto (cosecha)'
+                                ] 
+                            }
+                        ]
+                    }
+                ]
+            }
+        };
+
+
+        // --- 2. CONFIGURACIÓN DE FIREBASE ---
+        // Estas variables se rellenarán automáticamente
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-huerto-app';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+
+        let app, auth, db;
+        let userId = null;
+        let userProgress = {
+            'herramientas': 1,
+            'hortalizas': 1,
+            'siembra': 1
+        };
+        let progressDocRef = null;
+        let unsubscribeProgress = null; // Para detener el 'listener' de onSnapshot
+
+
+        // --- 3. ESTADO DEL JUEGO ---
+        let currentModuleId = null;
+        let currentLevelId = null;
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let currentQuestions = [];
+        let sequenceAnswer = []; // Para guardar la respuesta de la secuencia
+
+
+        // --- 4. REFERENCIAS A ELEMENTOS DEL DOM ---
+        const views = {};
+        const dom = {
+            mainMenu: null,
+            levelSelectMenu: null,
+            levelSelectTitle: null,
+            gameView: null,
+            gameTitle: null,
+            gameProgress: null,
+            questionContainer: null,
+            feedbackBox: null,
+            nextButton: null,
+            checkButton: null,
+            backToLevelsButton: null,
+            resultsView: null,
+            resultsTitle: null,
+            resultsScore: null,
+            resultsMessage: null,
+            resultsNextLevelButton: null,
+            resultsRetryButton: null,
+            resultsSelectLevelButton: null,
+            resultsMainMenuButton: null,
+            exitModal: null,
+            confirmExitButton: null,
+            cancelExitButton: null,
+            loadingSpinner: null,
+            userIdDisplay: null
+        };
+
+
+        // --- 5. FUNCIONES DE INICIALIZACIÓN Y FIREBASE ---
+
+
+        /**
+         * Inicializa la app de Firebase, autentica al usuario y carga su progreso.
+         */
+        async function initFirebase() {
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                setLogLevel('debug'); // Muestra logs detallados de Firestore
+                
+                await enableNetwork(db); // Asegura que la conexión de red esté activa
+
+
+                // Escucha cambios en la autenticación
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        console.log("Usuario autenticado. UID:", userId);
+                        dom.userIdDisplay.textContent = `ID de Usuario: ${userId}`; // Muestra el ID
+                        
+                        // Define la referencia al documento del progreso del usuario
+                        progressDocRef = doc(db, 'artifacts', appId, 'users', userId, 'huertoAdivina', 'progress');
+                        
+                        // Carga el progreso y escucha cambios
+                        loadAndListenProgress();
+                    } else {
+                        console.log("Usuario no autenticado, intentando inicio anónimo...");
+                        dom.userIdDisplay.textContent = 'Iniciando sesión...';
+                        // Si no hay token, inicia sesión anónimamente
+                        if (!initialAuthToken) {
+                            await signInAnonymously(auth);
+                        }
+                    }
+                });
+
+
+                // Intenta iniciar sesión con el token si existe
+                if (initialAuthToken) {
+                    console.log("Iniciando sesión con Custom Token...");
+                    await setPersistence(auth, inMemoryPersistence); // Persistencia en memoria
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    console.warn("No se encontró __initial_auth_token. Iniciando sesión anónimamente.");
+                    await signInAnonymously(auth);
+                }
+
+
+            } catch (error) {
+                console.error("Error al inicializar Firebase:", error);
+                dom.loadingSpinner.textContent = 'Error al cargar. Reintenta refrescando la página.';
+            }
+        }
+
+
+        /**
+         * Carga el progreso del usuario y se suscribe a cambios en tiempo real.
+         */
+        function loadAndListenProgress() {
+            if (unsubscribeProgress) {
+                unsubscribeProgress(); // Cancela la suscripción anterior si existe
+            }
+
+
+            if (!progressDocRef) {
+                console.error("progressDocRef no está definido.");
+                return;
+            }
+
+
+            // Escucha cambios en el documento de progreso
+            unsubscribeProgress = onSnapshot(progressDocRef, async (docSnap) => {
+                if (docSnap.exists()) {
+                    // Si el documento existe, carga el progreso
+                    userProgress = docSnap.data();
+                    console.log("Progreso cargado:", userProgress);
+                } else {
+                    // Si no existe, crea el documento con el progreso inicial
+                    console.log("No se encontró progreso, creando documento inicial...");
+                    userProgress = { 'herramientas': 1, 'hortalizas': 1, 'siembra': 1 };
+                    await saveProgress(); // Guarda el progreso inicial en Firestore
+                }
+                
+                // Una vez cargado el progreso, muestra el menú principal
+                showView('main-menu');
+                dom.loadingSpinner.classList.add('hidden');
+            }, (error) => {
+                console.error("Error al escuchar el progreso:", error);
+                dom.loadingSpinner.textContent = 'Error al cargar progreso.';
+            });
+        }
+
+
+        /**
+         * Guarda el progreso actual del usuario en Firestore.
+         */
+        async function saveProgress() {
+            if (!progressDocRef) {
+                console.error("No se puede guardar, progressDocRef no está definido.");
+                return;
+            }
+            try {
+                // Usa setDoc con merge:true para crear o actualizar el documento
+                await setDoc(progressDocRef, userProgress, { merge: true });
+                console.log("Progreso guardado:", userProgress);
+            } catch (error) {
+                console.error("Error al guardar el progreso:", error);
+            }
+        }
+
+
+        // --- 6. FUNCIONES DE NAVEGACIÓN ---
+
+
+        /**
+         * Muestra una vista (pantalla) y oculta las demás.
+         * @param {string} viewId - El ID de la vista a mostrar ('main-menu', 'level-select', 'game', 'results').
+         */
+        function showView(viewId) {
+            Object.values(views).forEach(view => view.classList.add('hidden'));
+            if (views[viewId]) {
+                views[viewId].classList.remove('hidden');
+            } else {
+                console.warn(`Vista no encontrada: ${viewId}`);
+            }
+        }
+
+
+        /**
+         * Muestra la pantalla de selección de módulo (Menú Principal).
+         */
+        function goToMainMenu() {
+            currentModuleId = null;
+            currentLevelId = null;
+            showView('main-menu');
+        }
+
+
+        /**
+         * Muestra la pantalla de selección de nivel para el módulo actual.
+         */
+        function goToLevelSelect() {
+            if (currentModuleId) {
+                renderLevelSelect();
+                showView('level-select');
+            } else {
+                goToMainMenu(); // Si no hay módulo, vuelve al inicio
+            }
+        }
+
+
+        /**
+         * Muestra la pantalla de resultados.
+         */
+        function showResults() {
+            const totalQuestions = currentQuestions.length;
+            dom.resultsTitle.textContent = `¡Nivel ${currentLevelId} completado!`;
+            dom.resultsScore.textContent = `Acertaste ${score} de ${totalQuestions} preguntas.`;
+
+
+            // Lógica para desbloquear el siguiente nivel
+            const currentUnlocked = userProgress[currentModuleId] || 1;
+            const nextLevelExists = gameData[currentModuleId].levels.find(l => l.levelId === currentLevelId + 1);
+            let newLevelUnlocked = false;
+
+
+            // Si se ha completado el nivel más alto desbloqueado Y existe un siguiente nivel
+            if (currentLevelId === currentUnlocked && nextLevelExists) {
+                const newLevel = currentLevelId + 1;
+                userProgress[currentModuleId] = newLevel; // Actualiza el progreso localmente
+                saveProgress(); // Guarda en Firestore (asíncrono)
+                newLevelUnlocked = true;
+                dom.resultsMessage.textContent = `¡Felicidades! Has desbloqueado el Nivel ${newLevel}.`;
+                dom.resultsNextLevelButton.classList.remove('hidden');
+            } else if (!nextLevelExists) {
+                dom.resultsMessage.textContent = '¡Has completado todos los niveles de este módulo! Eres un experto/a.';
+                dom.resultsNextLevelButton.classList.add('hidden'); // Oculta el botón "Siguiente Nivel"
+            } else {
+                dom.resultsMessage.textContent = '¡Buen trabajo! Sigue practicando.';
+                dom.resultsNextLevelButton.classList.remove('hidden'); // Muestra el botón (para ir al siguiente ya desbloqueado)
+            }
+            
+            // Si no hay siguiente nivel, oculta el botón "Siguiente Nivel"
+            if (!nextLevelExists) {
+                 dom.resultsNextLevelButton.classList.add('hidden');
+            }
+
+
+            showView('results');
+        }
+
+
+        // --- 7. FUNCIONES DE RENDERIZADO (DIBUJAR EN PANTALLA) ---
+
+
+        /**
+         * Dibuja los botones de los módulos en el menú principal.
+         */
+        function renderMainMenu() {
+            dom.mainMenu.innerHTML = '';
+            Object.keys(gameData).forEach(moduleId => {
+                const module = gameData[moduleId];
+                const button = document.createElement('button');
+                button.className = 'bg-white p-6 rounded-lg shadow-lg text-center transform hover:scale-105 transition-transform duration-200';
+                button.innerHTML = `
+                    <div class="text-6xl mb-4">${module.icon}</div>
+                    <div class="text-2xl font-bold text-gray-800">${module.title}</div>
+                `;
+                button.onclick = () => {
+                    currentModuleId = moduleId;
+                    renderLevelSelect();
+                    showView('level-select');
+                };
+                dom.mainMenu.appendChild(button);
+            });
+        }
+
+
+        /**
+         * Dibuja los botones de nivel para el módulo seleccionado.
+         */
+        function renderLevelSelect() {
+            dom.levelSelectMenu.innerHTML = ''; // Limpia los niveles anteriores
+            if (!currentModuleId) return;
+
+
+            const module = gameData[currentModuleId];
+            const unlockedLevel = userProgress[currentModuleId] || 1;
+            dom.levelSelectTitle.innerHTML = `${module.icon} ${module.title}`;
+
+
+            module.levels.forEach(level => {
+                const button = document.createElement('button');
+                const isLocked = level.levelId > unlockedLevel;
+                
+                button.className = `p-6 rounded-lg shadow-lg text-2xl font-bold transition-all duration-200 ${
+                    isLocked 
+                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed' 
+                    : 'bg-white text-green-700 hover:bg-green-100 transform hover:scale-105'
+                }`;
+                
+                button.innerHTML = isLocked 
+                    ? `Nivel ${level.levelId} <span class="text-3xl">🔒</span>` 
+                    : `Nivel ${level.levelId}`;
+                
+                button.disabled = isLocked;
+                
+                if (!isLocked) {
+                    button.onclick = () => {
+                        startLevel(level.levelId);
+                    };
+                }
+                dom.levelSelectMenu.appendChild(button);
+            });
+        }
+
+
+        /**
+         * Dibuja la pregunta actual en la pantalla de juego.
+         */
+        function renderQuestion() {
+            // Limpia el estado anterior
+            dom.feedbackBox.classList.add('hidden');
+            dom.nextButton.classList.add('hidden');
+            dom.checkButton.classList.add('hidden');
+            dom.questionContainer.innerHTML = '';
+            sequenceAnswer = []; // Resetea la respuesta de secuencia
+
+
+            // Si se acabaron las preguntas, muestra los resultados
+            if (currentQuestionIndex >= currentQuestions.length) {
+                showResults();
+                return;
+            }
+
+
+            // Actualiza el progreso
+            dom.gameProgress.textContent = `Pregunta ${currentQuestionIndex + 1} de ${currentQuestions.length}`;
+            
+            const question = currentQuestions[currentQuestionIndex];
+
+
+            // Renderiza según el tipo de pregunta
+            if (question.type === 'image-choice') {
+                renderImageChoiceQuestion(question);
+            } else if (question.type === 'sequence') {
+                renderSequenceQuestion(question);
+            }
+        }
+
+
+        /**
+         * Dibuja una pregunta de tipo "imagen con opciones".
+         */
+        function renderImageChoiceQuestion(question) {
+            dom.questionContainer.innerHTML = `
+                <h3 class="text-2xl md:text-3xl font-semibold text-center mb-6">${question.text}</h3>
+                <div class="flex justify-center mb-6">
+                    <img src="${question.image}" alt="Imagen de la pregunta" class="w-full max-w-sm h-auto rounded-lg shadow-md bg-gray-200"
+                         onerror="this.src='https://placehold.co/400x300/CCCCCC/333?text=Error+al+cargar+imagen';">
+                </div>
+                <div id="options-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Las opciones se añadirán aquí -->
+                </div>
+            `;
+            
+            const optionsGrid = document.getElementById('options-grid');
+            question.options.forEach(option => {
+                const button = document.createElement('button');
+                button.className = 'option-button bg-white p-4 rounded-lg shadow text-lg md:text-xl font-medium text-gray-800 border-2 border-transparent hover:border-green-500 hover:bg-green-50 transition-all';
+                button.textContent = option;
+                button.onclick = () => checkAnswer(option, question.answer);
+                optionsGrid.appendChild(button);
+            });
+        }
+
+
+        /**
+         * Dibuja una pregunta de tipo "ordenar secuencia".
+         */
+        function renderSequenceQuestion(question) {
+            dom.questionContainer.innerHTML = `
+                <h3 class="text-2xl md:text-3xl font-semibold text-center mb-4">${question.text}</h3>
+                <p class="text-center text-gray-600 mb-6">Haz clic en los pasos en el orden correcto.</p>
+                
+                <!-- Contenedor de Tu Respuesta (donde se añaden los pasos) -->
+                <div class="bg-gray-100 p-4 rounded-lg min-h-[200px] shadow-inner mb-6">
+                    <h4 class="font-bold text-lg mb-2 text-gray-700">Tu Respuesta:</h4>
+                    <ol id="sequence-answer-list" class="list-decimal list-inside space-y-2 text-lg">
+                        <!-- Los pasos ordenados aparecerán aquí -->
+                    </ol>
+                </div>
+
+
+                <!-- Contenedor de Opciones (los botones clicables) -->
+                <div class="bg-blue-50 p-4 rounded-lg">
+                    <h4 class="font-bold text-lg mb-3 text-blue-800">Pasos a ordenar:</h4>
+                    <div id="sequence-options-container" class="flex flex-wrap gap-3 justify-center">
+                        <!-- Los botones desordenados aparecerán aquí -->
+                    </div>
+                </div>
+
+
+                <!-- Botón para reiniciar la selección -->
+                <button id="reset-sequence-button" class="mt-4 w-full text-center text-blue-600 hover:underline">
+                    Reiniciar orden
+                </button>
+            `;
+
+
+            const optionsContainer = document.getElementById('sequence-options-container');
+            const answerList = document.getElementById('sequence-answer-list');
+            
+            // Desordena las opciones para mostrarlas
+            const shuffledOptions = [...question.options].sort(() => Math.random() - 0.5);
+
+
+            shuffledOptions.forEach(optionText => {
+                const button = document.createElement('button');
+                button.className = 'sequence-option-button bg-white p-3 rounded-lg shadow text-gray-800 hover:bg-blue-100 transition-all border-2 border-blue-300';
+                button.textContent = optionText;
+                button.dataset.option = optionText; // Guarda el texto de la opción
+                
+                button.onclick = () => {
+                    // Mueve el paso a la lista de "Tu Respuesta"
+                    sequenceAnswer.push(optionText);
+                    const li = document.createElement('li');
+                    li.textContent = optionText;
+                    li.className = 'bg-white p-2 rounded shadow-sm';
+                    answerList.appendChild(li);
+                    
+                    // Deshabilita el botón
+                    button.disabled = true;
+                    button.classList.add('bg-gray-200', 'text-gray-400', 'line-through');
+
+
+                    // Si se han seleccionado todas las opciones, muestra el botón "Comprobar"
+                    if (sequenceAnswer.length === question.options.length) {
+                        dom.checkButton.classList.remove('hidden');
+                    }
+                };
+                optionsContainer.appendChild(button);
+            });
+
+
+            // Configura el botón de reiniciar
+            document.getElementById('reset-sequence-button').onclick = () => {
+                // Reinicia la pregunta de secuencia
+                sequenceAnswer = [];
+                answerList.innerHTML = '';
+                // Reactiva todos los botones de opción
+                document.querySelectorAll('.sequence-option-button').forEach(btn => {
+                    btn.disabled = false;
+                    btn.classList.remove('bg-gray-200', 'text-gray-400', 'line-through');
+                });
+                dom.checkButton.classList.add('hidden');
+            };
+            
+            // El botón "Comprobar" se mostrará cuando se completen los pasos
+            dom.checkButton.onclick = () => checkSequenceAnswer(question.options);
+        }
+
+
+        // --- 8. FUNCIONES DE LÓGICA DEL JUEGO ---
+
+
+        /**
+         * Inicia un nivel.
+         * @param {number} levelId - El ID del nivel a jugar.
+         */
+        function startLevel(levelId) {
+            currentLevelId = levelId;
+            currentQuestionIndex = 0;
+            score = 0;
+            
+            // Carga las preguntas para el nivel actual
+            const levelData = gameData[currentModuleId].levels.find(l => l.levelId === levelId);
+            if (levelData) {
+                currentQuestions = [...levelData.questions]; // Copia las preguntas
+                dom.gameTitle.textContent = `${gameData[currentModuleId].title} - Nivel ${levelId}`;
+                renderQuestion();
+                showView('game');
+            } else {
+                console.error(`No se encontraron datos para el nivel ${levelId}`);
+                goToLevelSelect();
+            }
+        }
+
+
+        /**
+         * Comprueba la respuesta de una pregunta de opciones (image-choice).
+         * @param {string} selectedOption - La opción elegida por el usuario.
+         * @param {string} correctAnswer - La respuesta correcta.
+         */
+        function checkAnswer(selectedOption, correctAnswer) {
+            // Deshabilita todos los botones de opción
+            document.querySelectorAll('.option-button').forEach(button => {
+                button.disabled = true;
+                // Marca la respuesta correcta
+                if (button.textContent === correctAnswer) {
+                    button.classList.add('bg-green-500', 'text-white', 'border-green-700');
+                }
+            });
+
+
+            if (selectedOption === correctAnswer) {
+                // Respuesta correcta
+                score++;
+                dom.feedbackBox.innerHTML = '<p class="text-2xl font-bold">¡Correcto! 👍</p>';
+                dom.feedbackBox.className = 'feedback-box bg-green-100 text-green-800 p-4 rounded-lg text-center';
+            } else {
+                // Respuesta incorrecta
+                dom.feedbackBox.innerHTML = `<p class="text-2xl font-bold">¡Incorrecto! 👎</p> <p class="text-lg">La respuesta era: ${correctAnswer}</p>`;
+                dom.feedbackBox.className = 'feedback-box bg-red-100 text-red-800 p-4 rounded-lg text-center';
+                
+                // Resalta la opción incorrecta que se eligió
+                document.querySelectorAll('.option-button').forEach(button => {
+                    if (button.textContent === selectedOption) {
+                        button.classList.add('bg-red-500', 'text-white', 'border-red-700');
+                    }
+                });
+            }
+
+
+            dom.feedbackBox.classList.remove('hidden');
+            dom.nextButton.classList.remove('hidden'); // Muestra el botón "Siguiente"
+        }
+
+
+        /**
+         * Comprueba la respuesta de una pregunta de secuencia.
+         * @param {string[]} correctSequence - El array con el orden correcto.
+         */
+        function checkSequenceAnswer(correctSequence) {
+            // Compara el array de respuesta del usuario con el array correcto
+            const isCorrect = JSON.stringify(sequenceAnswer) === JSON.stringify(correctSequence);
+
+
+            if (isCorrect) {
+                score++;
+                dom.feedbackBox.innerHTML = '<p class="text-2xl font-bold">¡Orden Correcto! 👍</p>';
+                dom.feedbackBox.className = 'feedback-box bg-green-100 text-green-800 p-4 rounded-lg text-center';
+            } else {
+                dom.feedbackBox.innerHTML = '<p class="text-2xl font-bold">¡Orden Incorrecto! 👎</p> <p class="text-lg">Inténtalo de nuevo en la próxima.</p>';
+                dom.feedbackBox.className = 'feedback-box bg-red-100 text-red-800 p-4 rounded-lg text-center';
+            }
+
+
+            dom.feedbackBox.classList.remove('hidden');
+            dom.nextButton.classList.remove('hidden'); // Muestra el botón "Siguiente"
+            dom.checkButton.classList.add('hidden'); // Oculta el botón "Comprobar"
+            
+            // Deshabilita el botón de reiniciar
+            const resetBtn = document.getElementById('reset-sequence-button');
+            if(resetBtn) resetBtn.disabled = true;
+        }
+
+
+        /**
+         * Avanza a la siguiente pregunta.
+         */
+        function nextQuestion() {
+            currentQuestionIndex++;
+            renderQuestion(); // Renderiza la siguiente pregunta o los resultados
+        }
+
+
+        /**
+         * Inicia el siguiente nivel desde la pantalla de resultados.
+         */
+        function playNextLevel() {
+            const nextLevelId = currentLevelId + 1;
+            const nextLevelData = gameData[currentModuleId].levels.find(l => l.levelId === nextLevelId);
+            
+            // Comprueba si el siguiente nivel existe y está desbloqueado
+            if (nextLevelData && nextLevelId <= userProgress[currentModuleId]) {
+                startLevel(nextLevelId);
+            } else {
+                // Si no hay más niveles, vuelve a la selección
+                goToLevelSelect();
+            }
+        }
+        
+        /**
+         * Repite el nivel actual desde la pantalla de resultados.
+         */
+        function retryCurrentLevel() {
+            startLevel(currentLevelId);
+        }
+
+
+        // --- 9. MODAL DE SALIDA ---
+
+
+        /**
+         * Muestra el modal de confirmación para salir del juego.
+         */
+        function showExitModal() {
+            dom.exitModal.classList.remove('hidden');
+        }
+
+
+        /**
+         * Oculta el modal de confirmación.
+         */
+        function cancelExit() {
+            dom.exitModal.classList.add('hidden');
+        }
+
+
+        /**
+         * Confirma la salida del juego y vuelve a la selección de nivel.
+         */
+        function confirmExit() {
+            dom.exitModal.classList.add('hidden');
+            goToLevelSelect();
+        }
+
+
+        // --- 10. INICIALIZACIÓN DEL SCRIPT ---
+
+
+        /**
+         * Se ejecuta cuando el DOM está completamente cargado.
+         * Asigna elementos del DOM y configura los listeners iniciales.
+         */
+        function onDOMLoaded() {
+            // Asigna las vistas principales
+            views['main-menu'] = document.getElementById('main-menu-view');
+            views['level-select'] = document.getElementById('level-select-view');
+            views['game'] = document.getElementById('game-view');
+            views['results'] = document.getElementById('results-view');
+
+
+            // Asigna el resto de elementos del DOM
+            dom.mainMenu = document.getElementById('main-menu-grid');
+            dom.levelSelectMenu = document.getElementById('level-select-grid');
+            dom.levelSelectTitle = document.getElementById('level-select-title');
+            dom.gameView = views['game'];
+            dom.gameTitle = document.getElementById('game-title');
+            dom.gameProgress = document.getElementById('game-progress');
+            dom.questionContainer = document.getElementById('question-container');
+            dom.feedbackBox = document.getElementById('feedback-box');
+            dom.nextButton = document.getElementById('next-question-button');
+            dom.checkButton = document.getElementById('check-sequence-button');
+            dom.backToLevelsButton = document.getElementById('back-to-levels-button');
+            
+            dom.resultsView = views['results'];
+            dom.resultsTitle = document.getElementById('results-title');
+            dom.resultsScore = document.getElementById('results-score');
+            dom.resultsMessage = document.getElementById('results-message');
+            dom.resultsNextLevelButton = document.getElementById('results-next-level-button');
+            dom.resultsRetryButton = document.getElementById('results-retry-button');
+            dom.resultsSelectLevelButton = document.getElementById('results-select-level-button');
+            dom.resultsMainMenuButton = document.getElementById('results-main-menu-button');
+            
+            dom.exitModal = document.getElementById('exit-modal');
+            dom.confirmExitButton = document.getElementById('confirm-exit-button');
+            dom.cancelExitButton = document.getElementById('cancel-exit-button');
+            
+            dom.loadingSpinner = document.getElementById('loading-spinner');
+            dom.userIdDisplay = document.getElementById('user-id-display');
+
+
+            // Dibuja el menú principal (estará oculto hasta que cargue Firebase)
+            renderMainMenu();
+            
+            // Configura los listeners de los botones
+            document.getElementById('back-to-main-menu-button').onclick = goToMainMenu;
+            dom.nextButton.onclick = nextQuestion;
+            dom.backToLevelsButton.onclick = showExitModal;
+            
+            // Botones de resultados
+            dom.resultsNextLevelButton.onclick = playNextLevel;
+            dom.resultsRetryButton.onclick = retryCurrentLevel;
+            dom.resultsSelectLevelButton.onclick = goToLevelSelect;
+            dom.resultsMainMenuButton.onclick = goToMainMenu;
+            
+            // Botones del modal
+            dom.confirmExitButton.onclick = confirmExit;
+            dom.cancelExitButton.onclick = cancelExit;
+
+
+            // Inicia Firebase
+            initFirebase();
+        }
+
+
+        // Inicia el script cuando la página se haya cargado
+        window.addEventListener('DOMContentLoaded', onDOMLoaded);
+
+
+    </script>
+    
+    <!-- Estilos Adicionales -->
+    <style>
+        /* Fuente Inter de Google Fonts */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #F0FDF4; /* Verde muy claro */
+            color: #1F2937; /* Gris oscuro */
+        }
+        .view-container {
+            /* Vistas ocultas por defecto, JS las mostrará */
+            display: none;
+        }
+        #loading-spinner {
+            /* Centrado y visible por defecto */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-size: 1.5rem;
+            color: #166534; /* Verde oscuro */
+        }
+        .feedback-box {
+            /* La clase base para las cajas de feedback */
+            transition: all 0.3s ease;
+        }
+        /* Estilos para los botones de secuencia */
+        .sequence-option-button:disabled {
+            background-color: #D1D5DB; /* gris-300 */
+            color: #9CA3AF; /* gris-400 */
+            text-decoration: line-through;
+            border-color: #9CA3AF;
+        }
+        
+        #sequence-answer-list li {
+            animation: fadeIn 0.3s ease;
+        }
+
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+
+    <div class="max-w-4xl mx-auto bg-white/80 backdrop-blur-sm rounded-2xl shadow-2xl p-6 md:p-10 border-4 border-green-700">
+        
+        <!-- Título Principal -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl font-extrabold text-green-800">
+                🌱 Huerto-Adivina 🌱
+            </h1>
+            <p class="text-lg text-gray-600 mt-2">Aprende sobre el huerto jugando</p>
+            <div id="user-id-display" class="text-xs text-gray-400 mt-2">Cargando ID...</div>
+        </header>
+
+
+        <!-- Pantalla de Carga (visible por defecto) -->
+        <div id="loading-spinner">
+            <div class="text-center">
+                <div class="text-3xl animate-spin mb-4">🌱</div>
+                <p class="text-xl font-semibold text-green-700">Cargando juego...</p>
+            </div>
+        </div>
+
+
+        <!-- VISTA 1: Menú Principal (Selección de Módulo) -->
+        <div id="main-menu-view" class="view-container">
+            <h2 class="text-3xl font-bold text-center mb-8 text-gray-700">Elige un módulo</h2>
+            <div id="main-menu-grid" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Los módulos se generan aquí con JS -->
+            </div>
+        </div>
+
+
+        <!-- VISTA 2: Selección de Nivel -->
+        <div id="level-select-view" class="view-container">
+            <div class="flex justify-between items-center mb-8">
+                <button id="back-to-main-menu-button" class="text-lg text-green-700 hover:text-green-900 font-medium transition-colors">
+                    &larr; Volver a Módulos
+                </button>
+            </div>
+            <h2 id="level-select-title" class="text-3xl font-bold text-center mb-8 text-gray-700">
+                Módulo
+            </h2>
+            <div id="level-select-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
+                <!-- Los niveles se generan aquí con JS -->
+            </div>
+        </div>
+
+
+        <!-- VISTA 3: Juego -->
+        <div id="game-view" class="view-container">
+            <div class="flex justify-between items-center mb-4">
+                <button id="back-to-levels-button" class="text-lg text-green-700 hover:text-green-900 font-medium transition-colors">
+                    &larr; Salir
+                </button>
+                <div id="game-progress" class="text-lg font-semibold text-gray-600">
+                    Pregunta 1 / 5
+                </div>
+            </div>
+            <h2 id="game-title" class="text-2xl md:text-3xl font-bold text-center mb-6 text-green-800">
+                Título del Nivel
+            </h2>
+            
+            <!-- Contenedor de la Pregunta -->
+            <div id="question-container" class="mb-6">
+                <!-- La pregunta se genera aquí con JS -->
+            </div>
+
+
+            <!-- Caja de Feedback (Correcto/Incorrecto) -->
+            <div id="feedback-box" class="hidden p-4 rounded-lg text-center mb-6">
+                <!-- Feedback aquí -->
+            </div>
+
+
+            <!-- Botones de Navegación del Juego -->
+            <div class="text-center">
+                <button id="check-sequence-button" class="hidden bg-blue-600 text-white text-xl font-bold py-3 px-10 rounded-lg shadow-md hover:bg-blue-700 transition-all">
+                    Comprobar Orden
+                </button>
+                <button id="next-question-button" class="hidden bg-green-600 text-white text-xl font-bold py-3 px-10 rounded-lg shadow-md hover:bg-green-700 transition-all">
+                    Siguiente &rarr;
+                </button>
+            </div>
+        </div>
+
+
+        <!-- VISTA 4: Resultados -->
+        <div id="results-view" class="view-container text-center">
+            <h2 id="results-title" class="text-4xl font-extrabold text-green-800 mb-4">¡Nivel Completado!</h2>
+            <p id="results-score" class="text-2xl text-gray-700 mb-4">
+                Acertaste 4 de 5 preguntas.
+            </p>
+            <p id="results-message" class="text-xl text-blue-600 font-semibold mb-8">
+                ¡Has desbloqueado el Nivel 2!
+            </p>
+            
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg mx-auto">
+                <button id="results-next-level-button" class="w-full bg-green-600 text-white text-xl font-bold py-4 px-6 rounded-lg shadow-md hover:bg-green-700 transition-all">
+                    Siguiente Nivel
+                </button>
+                <button id="results-retry-button" class="w-full bg-yellow-500 text-white text-xl font-bold py-4 px-6 rounded-lg shadow-md hover:bg-yellow-600 transition-all">
+                    Repetir Nivel
+                </button>
+                <button id="results-select-level-button" class="w-full bg-gray-600 text-white text-xl font-bold py-4 px-6 rounded-lg shadow-md hover:bg-gray-700 transition-all">
+                    Elegir Nivel
+                </button>
+                <button id="results-main-menu-button" class="w-full bg-gray-800 text-white text-xl font-bold py-4 px-6 rounded-lg shadow-md hover:bg-gray-900 transition-all">
+                    Menú Principal
+                </button>
+            </div>
+        </div>
+
+
+    </div>
+
+
+    <!-- Modal para Confirmar Salida -->
+    <div id="exit-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex justify-center items-center z-50 p-4">
+        <div class="bg-white p-8 rounded-2xl shadow-xl max-w-sm w-full text-center">
+            <h3 class="text-2xl font-bold text-gray-800 mb-4">¿Seguro?</h3>
+            <p class="text-lg text-gray-600 mb-8">
+                Si sales ahora, perderás el progreso de este nivel.
+            </p>
+            <div class="flex justify-center gap-4">
+                <button id="cancel-exit-button" class="bg-gray-200 text-gray-800 font-bold py-3 px-8 rounded-lg hover:bg-gray-300 transition-all">
+                    Cancelar
+                </button>
+                <button id="confirm-exit-button" class="bg-red-600 text-white font-bold py-3 px-8 rounded-lg hover:bg-red-700 transition-all">
+                    Salir
+                </button>
+            </div>
+        </div>
+    </div>
+
+
+</body>
+</html>
